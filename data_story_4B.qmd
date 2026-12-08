@@ -1,0 +1,262 @@
+---
+title: "Freestyle at the Olympics: A Century of Speed (1912–2020)"
+author: "Speranza Deejoe (A1982940)"
+format:
+  html:
+    embed-resources: true
+    code-fold: false
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+## [**Freestyle at the Olympics: A Century of Speed (1912–2020) :**]{.underline}
+
+```{r setup}
+library(dplyr)
+library(ggplot2)
+library(plotly)
+library(stringr)
+library(forcats)
+library(scales)
+
+data_path <- "olympic_swimming.csv"   # <<< edit path if needed
+raw <- read.csv(data_path, stringsAsFactors = FALSE)
+freestyle <- raw %>% filter(Stroke == "Freestyle")
+
+parse_time <- function(x) {
+  x <- str_trim(x)
+  is_time <- str_detect(x, "^[0-9:.]+$") & !is.na(x) & x != ""
+  out <- rep(NA_real_, length(x))
+  parts <- str_split(x[is_time], ":")
+  secs <- sapply(parts, function(p) {
+    p <- as.numeric(p); n <- length(p)
+    if (n == 1) return(p[1])
+    if (n == 2) return(p[1] * 60 + p[2])
+    if (n == 3) return(p[1] * 3600 + p[2] * 60 + p[3])
+    NA_real_
+  })
+  out[is_time] <- secs
+  out
+}
+
+freestyle <- freestyle %>%
+  mutate(time_s = parse_time(Results),
+         Gender = factor(Gender, levels = c("Men", "Women")))
+
+individual <- freestyle %>%
+  filter(`Relay.` == 0) %>%
+  mutate(
+    dist_m = as.numeric(str_remove(`Distance..in.meters.`, "m")),
+    dist_label = fct_reorder(`Distance..in.meters.`, dist_m),
+    event_group = ifelse(dist_m <= 200, "Sprint (50-200m)", "Distance (400m+)"),
+    event_group = factor(event_group, levels = c("Sprint (50-200m)", "Distance (400m+)"))
+  )
+
+NAVY <- "#1B3A5C"; GOLD <- "#E8873B"; GREY <- "grey70"
+
+theme_story <- theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 15, color = "grey10"),
+    plot.subtitle = element_text(color = "grey40", size = 11),
+    panel.grid.minor = element_blank(),
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA),
+    legend.background = element_rect(fill = "white", color = NA),
+    legend.position = "bottom",
+    axis.text = element_text(color = "grey20"),
+    axis.title = element_text(color = "grey10"),
+    strip.background = element_rect(fill = "grey92", color = NA),
+    strip.text = element_text(face = "bold", color = "grey10"),
+    plot.margin = margin(10, 20, 10, 10)
+  )
+```
+
+Since 1912 Olympic freestyle has been utterly transformed. Training science, pool design and swimwear have all had a massive impact on how fast a human body can go through water. That progress has been anything but uniform however. Looking at the results over the last century you don't get one story of speed, you get six: how much faster swimmers have become, where that speed has been achieved and who has been able to achieve it, which individual events improved the most, how global participation has grown, and what that growth means for the sport's future.
+
+```{r fig1}
+#| fig-cap: "Gold-medal time, % faster than that event's own earliest Olympic result, by gender (1912-2020)."
+gold_times <- individual %>%
+  filter(Rank == 1, !is.na(time_s)) %>%
+  group_by(dist_m, Gender) %>%
+  filter(n() >= 3) %>%
+  mutate(baseline = time_s[which.min(Year)],
+         pct_improvement = (baseline - time_s) / baseline * 100) %>%
+  ungroup()
+
+g1 <- ggplot(gold_times, aes(x = Year, y = pct_improvement, color = Gender, fill = Gender,
+                              text = paste0("Year: ", Year, "<br>Gender: ", Gender,
+                                            "<br>% faster: ", round(pct_improvement, 1)))) +
+  geom_point(alpha = 0.35, size = 1.4) +
+  geom_smooth(aes(group = Gender), method = "loess", se = FALSE, linewidth = 1.3) +
+  scale_color_manual(values = c("Men" = NAVY, "Women" = GOLD)) +
+  labs(title = "Freestyle swimmers are dramatically faster than a century ago",
+       subtitle = "Gold-medal time, % faster than that event's own earliest Olympic result",
+       x = "Year", y = "% faster than earliest result", color = "Gender") +
+  theme_story +
+  theme(plot.title = element_text(size = 13),
+        plot.margin = margin(10, 25, 10, 10))
+
+ggplotly(g1, tooltip = "text") %>%
+  layout(xaxis = list(rangeslider = list(visible = TRUE)),
+         legend = list(orientation = "h", x = 0.5, xanchor = "center", y = -0.35),
+         margin = list(b = 140))
+```
+
+Figure 1 Plotting each gold medal time against that event's own earliest Olympic time gives a clear picture of improvement in both sexes, though at different rates. The curves for men and women sit close together in the middle decades, both around 19-20% faster than their 1912 baseline, before diverging again in recent Games. By 2020 the men's times were up by around 24% and the women's by around 21%. It's a clear story of improvement, the gap just never quite closes - that's what the rest of the analysis looks at.
+
+```{r fig2}
+#| fig-cap: "Finishing time by gender, Sprint vs Distance Freestyle events."
+g2_data <- individual %>% filter(!is.na(time_s))
+
+g2 <- ggplot(g2_data, aes(x = Gender, y = time_s, fill = Gender,
+                           text = paste0("Gender: ", Gender, "<br>Time: ", round(time_s, 1), "s"))) +
+  geom_boxplot(width = 0.5, outlier.alpha = 0.4, linewidth = 0.4) +
+  facet_wrap(~ event_group, scales = "free_y") +
+  scale_fill_manual(values = c("Men" = NAVY, "Women" = GOLD)) +
+  labs(title = "But the gains were not shared equally between event types",
+       subtitle = "Finishing time, Sprint vs Distance Freestyle events",
+       x = NULL, y = "Finishing time (seconds)", fill = "Gender") +
+  theme_story +
+  theme(plot.title = element_text(size = 13),
+        plot.margin = margin(10, 25, 10, 10))
+
+ggplotly(g2, tooltip = "text") %>%
+  layout(legend = list(orientation = "h", x = 0.5, xanchor = "center", y = -0.2),
+         margin = list(b = 100))
+```
+
+Figure 2 That difference is clearer still in Figure 2. Breaking the events down into Sprint (50-200m) and Distance (400m+), the improvement isn't evenly distributed across the two. Sprint times are tightly grouped and have clearly reached a physiological ceiling, while distance events still have a wide spread between the sexes and plenty of room for further improvement. This changes the interpretation of the aggregate curve in Figure 1, which hides very different stories depending on the distance of the event.
+
+```{r fig3}
+#| fig-cap: "Podium finishes (rank 1-3) by country and decade, top 8 nations."
+decade_data <- individual %>%
+  filter(Rank %in% c(1, 2, 3)) %>%
+  mutate(decade = paste0(floor(Year / 10) * 10, "s"))
+
+top_teams <- decade_data %>% count(Team, name = "total_medals") %>%
+  slice_max(total_medals, n = 8) %>% pull(Team)
+
+heat_data <- decade_data %>% filter(Team %in% top_teams) %>%
+  count(Team, decade, name = "medals") %>%
+  mutate(Team = factor(Team, levels = rev(top_teams)))
+
+all_decades <- sort(unique(decade_data$decade))
+heat_grid <- expand.grid(Team = factor(rev(top_teams), levels = rev(top_teams)),
+                          decade = all_decades) %>%
+  left_join(heat_data, by = c("Team", "decade")) %>%
+  mutate(medals = ifelse(is.na(medals), 0, medals),
+         medals_fill = ifelse(medals == 0, NA_real_, medals))
+
+g3 <- ggplot(heat_grid, aes(x = decade, y = Team,
+                             text = paste0("Team: ", Team, "<br>Decade: ", decade,
+                                           "<br>Podium finishes: ", medals))) +
+  geom_tile(aes(fill = medals_fill), color = "white", linewidth = 0.6) +
+  geom_text(aes(label = ifelse(medals == 0, "", medals)), size = 3, color = "grey15") +
+  scale_fill_gradient(low = "#C9D9E8", high = NAVY, na.value = "grey93", name = "Podium\nfinishes") +
+  labs(title = "A handful of nations captured most of that speed",
+       subtitle = "Top 8 countries by total individual podium finishes, 1912-2020",
+       x = NULL, y = NULL) +
+  theme_story +
+  theme(panel.grid = element_blank(), axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "right")
+
+ggplotly(g3, tooltip = "text")
+```
+
+Figure 3 moves from the athlete level to the nation level. The map of podium finishes by country and decade shows speed has never been evenly distributed across the world. A small number of countries have topped the podium in almost every decade since 1912, with representation from the rest of the world growing only gradually. Alongside Figures 1 and 2, this adds another layer: the century's gains have not just been uneven between sprint and distance, or between the sexes, but concentrated in a handful of swimming powerhouses with the infrastructure to produce success across generations.
+
+```{r fig4}
+#| fig-cap: "Gender gap in gold-medal time, % women slower than men, by year."
+gap_data <- individual %>%
+  filter(Rank == 1, !is.na(time_s)) %>%
+  group_by(dist_m, Year) %>%
+  filter(all(c("Men", "Women") %in% Gender)) %>%
+  summarise(men_time = time_s[Gender == "Men"][1],
+            women_time = time_s[Gender == "Women"][1], .groups = "drop") %>%
+  mutate(pct_gap = (women_time - men_time) / men_time * 100) %>%
+  filter(!is.na(pct_gap))
+
+loess_fit4 <- loess(pct_gap ~ Year, data = gap_data, span = 0.75)
+smooth_x4 <- seq(min(gap_data$Year), max(gap_data$Year), length.out = 200)
+smooth_y4 <- predict(loess_fit4, newdata = data.frame(Year = smooth_x4))
+
+plot_ly() %>%
+  add_markers(data = gap_data, x = ~Year, y = ~pct_gap,
+              marker = list(color = GREY, opacity = 0.5, size = 8),
+              text = ~paste0("Year: ", Year, "<br>Gap: ", round(pct_gap, 1), "%"),
+              hoverinfo = "text", name = "Events", showlegend = FALSE) %>%
+  add_lines(x = smooth_x4, y = smooth_y4,
+            line = list(color = NAVY, width = 3),
+            hoverinfo = "skip", name = "Trend", showlegend = FALSE) %>%
+  layout(title = list(text = paste0("The gender gap has narrowed, but never closed",
+                                     "<br><sup>Women's gold-medal time as % slower than men's, same event and year</sup>")),
+         xaxis = list(title = "Year", rangeslider = list(visible = TRUE)),
+         yaxis = list(title = "% slower than men's time"),
+         shapes = list(list(type = "line", x0 = 0, x1 = 1, xref = "paper",
+                             y0 = 0, y1 = 0, yref = "y",
+                             line = list(color = GOLD, dash = "dash", width = 1.5))))
+```
+
+Figure 4 comes back to the gender issue raised in Figure 1 and asks it directly: has the gap actually closed? The % difference in gold medal times between the men and women in matched events has genuinely narrowed over time, from around 24% in the earliest Games down to approximately 9-10% by 2020. That is real progress, not a plateau. The dashed zero line is still not reached though; in 2020 there is still no matched event where the women's time is equal to or better than the men's.
+
+```{r fig5}
+#| fig-cap: "Improvement from each event's first to most recent Olympic gold time, by individual event."
+slope_data <- individual %>%
+  filter(Rank == 1, !is.na(time_s)) %>%
+  group_by(dist_label, Gender) %>%
+  filter(n() >= 3) %>%
+  summarise(first_time = time_s[which.min(Year)],
+            last_time = time_s[which.max(Year)], .groups = "drop") %>%
+  mutate(pct_change = (first_time - last_time) / first_time * 100,
+         event_gender = paste(dist_label, Gender))
+
+g5 <- ggplot(slope_data, aes(x = reorder(event_gender, pct_change), y = pct_change, fill = Gender,
+                              text = paste0("Event: ", dist_label, " (", Gender, ")",
+                                            "<br>% faster: ", round(pct_change, 1)))) +
+  geom_col(width = 0.6) +
+  coord_flip() +
+  scale_fill_manual(values = c("Men" = NAVY, "Women" = GOLD)) +
+  labs(title = "Some individual events improved far more than others",
+       subtitle = "% faster: first Olympic gold time vs most recent, by event and gender",
+       x = NULL, y = "% faster (first Games vs most recent)", fill = "Gender") +
+  theme_story +
+  theme(plot.title = element_text(size = 13),
+        plot.margin = margin(10, 25, 10, 10))
+
+ggplotly(g5, tooltip = "text") %>%
+  layout(legend = list(orientation = "h", x = 0.5, xanchor = "center", y = -0.2),
+         margin = list(b = 100))
+```
+
+Figure 5 zooms in on the individual events. The aggregate curves in Figures 1 and 4 effectively smooth out the variation between events and so break that average up: some of the individual events improved a lot more than others. It's a useful reminder that 'freestyle swimming' isn't one event at all but many events, each with its own trajectory.
+
+```{r fig6}
+#| fig-cap: "Number of distinct nations competing in Freestyle events, by Olympic Games."
+participation_data <- individual %>%
+  group_by(Year) %>%
+  summarise(n_countries = n_distinct(Team), .groups = "drop")
+
+navy_fill <- "rgba(27, 58, 92, 0.25)"
+
+plot_ly() %>%
+  add_trace(data = participation_data, x = ~Year, y = ~n_countries,
+            type = "scatter", mode = "lines", fill = "tozeroy",
+            line = list(color = NAVY, width = 1.1), fillcolor = navy_fill,
+            hoverinfo = "skip", name = "Nations", showlegend = FALSE) %>%
+  add_markers(data = participation_data, x = ~Year, y = ~n_countries,
+              marker = list(color = GOLD, size = 7),
+              text = ~paste0("Year: ", Year, "<br>Nations: ", n_countries),
+              hoverinfo = "text", name = "Nations", showlegend = FALSE) %>%
+  layout(title = list(text = paste0("The sport has quietly gone global",
+                                     "<br><sup>Number of distinct nations competing in individual Freestyle events, by Games</sup>")),
+         xaxis = list(title = "Year", rangeslider = list(visible = TRUE)),
+         yaxis = list(title = "Number of nations", rangemode = "tozero"))
+```
+
+Figure 6 takes a step back from the athletes and looks at the sport. Underneath the speed and the medal counts is a much more subtle trend: the number of nations sending swimmers to the Freestyle events has increased dramatically since 1912. That expansion is what accounts for the finding in Figure 3 - the 'powerhouses' have maintained their dominant share of the podium as the field of competition has grown and grown. It's a clear indication that their edge is down to the sheer scale of their infrastructure rather than simply the fact that they are up against a smaller field.
+
+An interactive dashboard exploring these event-level and national differences further is available at [**https://speranzadeejoe.shinyapps.io/freestyleolympics/**](https://speranzadeejoe.shinyapps.io/freestyleolympics/); a screenshot is included in the appendix of the supporting documentation.
+
+Together these six images tell a complex story. Freestyle has got faster across the board, but that speed hasn't been achieved equally - not between the sexes, not between sprint and distance events, not between the nations, and not even between individual events - even as the sport itself has opened up to a far wider field of competing nations. A century of progress has closed gaps that once seemed unbridgeable, whilst leaving others much as they were.
